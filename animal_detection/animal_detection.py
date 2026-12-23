@@ -1,24 +1,35 @@
+import argparse
 import cv2
 from ultralytics import YOLO
 
-# Load pretrained YOLOv8 model
+parser = argparse.ArgumentParser()
+parser.add_argument("--integrated", action="store_true")
+args = parser.parse_args()
+
 model = YOLO("yolov8n.pt")
 
-# Supported animal classes
 animals = {
     "bird", "cat", "dog", "horse",
     "sheep", "cow", "elephant",
     "bear", "zebra", "giraffe"
 }
 
-# Initialize webcam
+bridge = None
 cap = cv2.VideoCapture(0)
 
-if not cap.isOpened():
-    raise RuntimeError("Unable to open webcam")
-
 try:
+    if not cap.isOpened():
+        raise RuntimeError("Webcam not available")
+
+    if args.integrated:
+        from firebase_bridge import FirebaseBridge
+        bridge = FirebaseBridge()
+
     while True:
+
+        if bridge:
+            bridge.update_sensors()
+
         ret, frame = cap.read()
 
         if not ret:
@@ -34,6 +45,7 @@ try:
                 confidence = float(box.conf.item())
 
                 if label in animals:
+
                     x1, y1, x2, y2 = map(
                         int, box.xyxy[0].tolist()
                     )
@@ -45,15 +57,16 @@ try:
 
                     cv2.putText(
                         frame,
-                        f"{label} {confidence:.2f}",
+                        f"{label}: {confidence:.2f}",
                         (x1, max(20, y1 - 10)),
                         cv2.FONT_HERSHEY_SIMPLEX,
                         0.6, (0, 0, 255), 2
                     )
 
-                    print(f"ALERT: {label} detected!")
+                    if bridge:
+                        bridge.send_animal_alert(label)
 
-        cv2.imshow("AgriAssist Animal Detection", frame)
+        cv2.imshow("AgriAssist AI Monitoring", frame)
 
         if cv2.waitKey(1) & 0xFF == ord("q"):
             break
@@ -61,3 +74,6 @@ try:
 finally:
     cap.release()
     cv2.destroyAllWindows()
+
+    if bridge:
+        bridge.close()
